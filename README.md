@@ -1,19 +1,20 @@
-# Strength Log (PWA)
+# Strength Log (PWA), CSP-safe build
 
-Files: `index.html`, `manifest.webmanifest`, `sw.js`, `icons/`. Keep them together in the same folder.
+Works on servers that send a strict Content-Security-Policy header (for example `default-src 'self'`, as Pi-hole's web server does): there is no inline script, no inline CSS and no inline images. Everything is loaded from separate files.
 
-## Publish on GitHub Pages
-1. Sign in at github.com, click **New repository**, name it `strength-log`, set it to **Public**, and create it.
-2. On the repository page click **Add file > Upload files**. Unzip this package first and drag in the *contents* of the `strength-log` folder (`index.html`, `manifest.webmanifest`, `sw.js` and the `icons` folder). Click **Commit changes**.
-3. Go to **Settings > Pages**. Under *Build and deployment*, set **Source: Deploy from a branch**, **Branch: main**, **Folder: / (root)**, then **Save**.
-4. Wait 1 to 2 minutes. Your app is at `https://YOUR-USERNAME.github.io/strength-log/`.
+Keep these together in one folder: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, `icons/` and `img/`.
 
-## Install on the iPad
-1. Open that link in **Safari**.
-2. Tap **Share > Add to Home Screen > Add**.
-3. Open it from the Home Screen icon.
+## Pi-hole (or any web server)
+1. Copy the whole `strength-log` folder, including `icons` and `img`, to the server, for example `/var/www/html/strength-log/`.
+2. Make sure the files are readable by the web server: `sudo chmod -R a+rX /var/www/html/strength-log`
+3. Open `http://<your-pihole-address>/strength-log/` on the iPad (Safari), then Share > Add to Home Screen.
+4. To update later, copy the new files over the old ones and reload.
+
+Plain `http://` on a home network works for Add to Home Screen and for saving logs. Offline caching (the service worker) only turns on over `https://`. Use the same address every time (name or IP): logs are stored per address, so a different address starts with empty data.
+
+## GitHub Pages
+Upload the *contents* of this folder to the repository (including the `icons` and `img` folders), then Settings > Pages > deploy from `main`, root folder. This gives you `https://` and offline use.
 
 ## Notes
-- Data is stored on the iPad inside the installed app. Use **Program > Backup & data > Export JSON** regularly.
-- The installed app and the same page opened in Safari keep separate data. Pick one, or move logs with Export/Import.
-- To update the app later, upload the new `index.html` to the repository, and change `strength-log-v1` in `sw.js` to `v2` so devices refresh their cache.
+- Use **Program > Backup & data > Export JSON** regularly. Clearing the browser's website data deletes your logs.
+- When updating over GitHub or https, change the version number in `sw.js` (for example `v12` to `v13`) so devices refresh their saved copy.
