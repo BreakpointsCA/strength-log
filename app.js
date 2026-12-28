@@ -81,12 +81,53 @@ const wt = (p, w) => (isB(p) ? lad(p)[w - 1] || "" : `${w} ${S.unit}`),
   nxt = (p, W) =>
     isB(p) ? lad(p)[Math.min(lad(p).length, W + 1) - 1] : `${+(W + STEP()).toFixed(2)} ${S.unit}`;
 const escapeHtml = (s) =>
-  s.replace(
+  String(s).replace(
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
-let S = ld("sl2_set", { unit: "kg", start: TODAY, days: [1, 3, 5] }),
-  H = ld("sl2_hist", []),
+const validDate = (s) =>
+  typeof s == "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(pd(s).getTime()) && iso(pd(s)) == s;
+function validWorkout(h) {
+  if (
+    !h ||
+    !Number.isSafeInteger(h.id) ||
+    h.id <= 0 ||
+    !validDate(h.date) ||
+    !["A", "B"].includes(h.type) ||
+    !Array.isArray(h.exercises) ||
+    h.exercises.length != P[h.type].length ||
+    (h.notes != null && typeof h.notes != "string") ||
+    (h.unit != null && !["kg", "lb"].includes(h.unit)) ||
+    (h.deload != null && typeof h.deload != "boolean")
+  ) return false;
+  const allowed = new Set(P[h.type].map((p) => p[0]));
+  const seen = new Set();
+  return h.exercises.every((e) => {
+    if (!e || typeof e.name != "string" || !allowed.has(e.name) || seen.has(e.name) || !Array.isArray(e.sets)) return false;
+    seen.add(e.name);
+    return e.sets.every((s) =>
+      s &&
+      (typeof s.w == "string" || typeof s.w == "number") &&
+      (typeof s.r == "string" || typeof s.r == "number") &&
+      (s.w === "" || Number.isFinite(Number(s.w))) &&
+      Number.isFinite(Number(s.r)) &&
+      +s.r >= 0 &&
+      (s.d == null || typeof s.d == "boolean"),
+    );
+  });
+}
+function validSettings(s) {
+  return !!s &&
+    ["kg", "lb"].includes(s.unit) &&
+    validDate(s.start) &&
+    Array.isArray(s.days) &&
+    s.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) &&
+    new Set(s.days).size == s.days.length &&
+    (s.deload == null || typeof s.deload == "boolean");
+}
+let S = ld("sl2_set", { unit: "kg", start: TODAY, days: [1, 3, 5] });
+if (!validSettings(S)) S = { unit: "kg", start: TODAY, days: [1, 3, 5] };
+let H = (Array.isArray(ld("sl2_hist", [])) ? ld("sl2_hist", []) : []).filter(validWorkout),
   cur,
   calM = new Date();
 calM.setDate(1);
@@ -173,7 +214,7 @@ function lastLine(p) {
   const sec = p[3] == "sec",
     ss = x.s,
     same = ss.every((s) => s.w == ss[0].w),
-    w = (s) => (s.w && !sec ? `${wt(p, s.w)} × ` : ""),
+    w = (s) => (s.w && !sec ? `${escapeHtml(wt(p, s.w))} × ` : ""),
     t = same
       ? `${w(ss[0])}${ss.map((s) => s.r).join(" · ")}${sec ? " sec" : " reps"}`
       : ss.map((s) => w(s) + s.r).join(" · "),
@@ -208,8 +249,8 @@ function prog(p) {
   if (!L) return null;
   const sec = p[3] == "sec",
     W = sec ? 0 : Math.max(...L.map((s) => +s.w || 0)),
-    rs = L.filter((s) => sec || (+s.w || 0) == W).map((s) => +s.r || 0),
-    ready = rs.length >= 2 && rs.every((r) => r >= p[2]) && !(isB(p) && W >= lad(p).length),
+    rs = L.map((s) => +s.r || 0),
+    ready = L.length >= 2 && rs.every((r) => r >= p[2]) && !(isB(p) && W >= lad(p).length),
     goal = rs.map((r) => Math.min(p[2], r));
   if (!ready) {
     const i = goal.findIndex((r) => r < p[2]);
@@ -237,9 +278,9 @@ function sug(p, j) {
 const fmt = (s, n) =>
   s.w !== "" && s.w != null
     ? BN.has(n)
-      ? `${LADN[n][s.w - 1] || "?"} × ${s.r}`
-      : `${s.w}×${s.r}`
-    : `${s.r}${n == "Plank" ? " s" : ""}`;
+      ? `${escapeHtml(LADN[n][s.w - 1] || "?")} × ${escapeHtml(s.r)}`
+      : `${escapeHtml(s.w)}×${escapeHtml(s.r)}`
+    : `${escapeHtml(s.r)}${n == "Plank" ? " s" : ""}`;
 const stp = (f, v, ph) =>
   `<div class="st"><button data-f="${f}" data-a="-" aria-label="Decrease">−</button><input inputmode="decimal" data-f="${f}" value="${v}" placeholder="${ph}"><button data-f="${f}" data-a="+" aria-label="Increase">+</button></div>`;
 const bst = (v, lv, L) =>
@@ -534,7 +575,7 @@ function renderHistory() {
         a + (BN.has(e.name) ? 0 : cvs(h, e).reduce((b, s) => b + (+s.w || 0) * (+s.r || 0), 0)),
       0,
     );
-    return `<div class="hi"><div class="row"><div><b>${h.date}</b> <span class="pill">Workout ${h.type}</span>${vol ? ` <span class="small muted">${Math.round(vol)} ${S.unit} volume</span>` : ""}</div><span><button class="secondary sm" data-edit="${h.id}">Edit</button> <button class="danger sm" data-del="${h.id}">Delete</button></span></div>${h.exercises.map((e) => (e.sets.length ? `<div class="small" data-s="u5"><b>${e.name}:</b> ${cvs(h, e).map((s) => fmt(s, e.name)).join(" · ")}</div>` : "")).join("")}${h.notes ? `<p class="muted small">${escapeHtml(h.notes)}</p>` : ""}</div>`;
+    return `<div class="hi"><div class="row"><div><b>${escapeHtml(h.date)}</b> <span class="pill">Workout ${escapeHtml(h.type)}</span>${vol ? ` <span class="small muted">${Math.round(vol)} ${S.unit} volume</span>` : ""}</div><span><button class="secondary sm" data-edit="${h.id}">Edit</button> <button class="danger sm" data-del="${h.id}">Delete</button></span></div>${h.exercises.map((e) => (e.sets.length ? `<div class="small" data-s="u5"><b>${escapeHtml(e.name)}:</b> ${cvs(h, e).map((s) => fmt(s, e.name)).join(" · ")}</div>` : "")).join("")}${h.notes ? `<p class="muted small">${escapeHtml(h.notes)}</p>` : ""}</div>`;
   }).join("");
 }
 function editEntry(id) {
@@ -776,16 +817,23 @@ $("importFile").onchange = async (e) => {
   if (!f) return;
   try {
     const j = JSON.parse(await f.text());
-    if (!j || !Array.isArray(j.history)) throw 0;
+    if (
+      !j ||
+      !Array.isArray(j.history) ||
+      !j.history.every(validWorkout) ||
+      (j.settings != null && !validSettings(j.settings))
+    ) throw 0;
     const ids = new Set(H.map((h) => h.id)),
-      add = j.history.filter(
-        (h) => h && h.id && h.date && Array.isArray(h.exercises) && !ids.has(h.id),
-      );
+      add = j.history.filter((h) => {
+        if (ids.has(h.id)) return false;
+        ids.add(h.id);
+        return true;
+      });
     if (!confirm(`Add ${add.length} new workout(s) from this file? Existing entries are kept.`))
       return;
     H = [...H, ...add].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     sv("sl2_hist", H);
-    if (j.settings && Array.isArray(j.settings.days) && H.length == add.length) {
+    if (j.settings && H.length == add.length) {
       S = { ...S, ...j.settings };
       sv("sl2_set", S);
     }
