@@ -95,15 +95,13 @@ function validWorkout(h) {
     !validDate(h.date) ||
     !["A", "B"].includes(h.type) ||
     !Array.isArray(h.exercises) ||
-    h.exercises.length != P[h.type].length ||
     (h.notes != null && typeof h.notes != "string") ||
     (h.unit != null && !["kg", "lb"].includes(h.unit)) ||
     (h.deload != null && typeof h.deload != "boolean")
   ) return false;
-  const allowed = new Set(P[h.type].map((p) => p[0]));
   const seen = new Set();
   return h.exercises.every((e) => {
-    if (!e || typeof e.name != "string" || !allowed.has(e.name) || seen.has(e.name) || !Array.isArray(e.sets)) return false;
+    if (!e || typeof e.name != "string" || !e.name.trim() || seen.has(e.name) || !Array.isArray(e.sets)) return false;
     seen.add(e.name);
     return e.sets.every((s) =>
       s &&
@@ -115,6 +113,10 @@ function validWorkout(h) {
       (s.d == null || typeof s.d == "boolean"),
     );
   });
+}
+function editableWorkout(h) {
+  return validWorkout(h) && h.exercises.length == P[h.type].length &&
+    P[h.type].every((p) => h.exercises.some((e) => e.name == p[0]));
 }
 function validSettings(s) {
   return !!s &&
@@ -575,12 +577,12 @@ function renderHistory() {
         a + (BN.has(e.name) ? 0 : cvs(h, e).reduce((b, s) => b + (+s.w || 0) * (+s.r || 0), 0)),
       0,
     );
-    return `<div class="hi"><div class="row"><div><b>${escapeHtml(h.date)}</b> <span class="pill">Workout ${escapeHtml(h.type)}</span>${vol ? ` <span class="small muted">${Math.round(vol)} ${S.unit} volume</span>` : ""}</div><span><button class="secondary sm" data-edit="${h.id}">Edit</button> <button class="danger sm" data-del="${h.id}">Delete</button></span></div>${h.exercises.map((e) => (e.sets.length ? `<div class="small" data-s="u5"><b>${escapeHtml(e.name)}:</b> ${cvs(h, e).map((s) => fmt(s, e.name)).join(" · ")}</div>` : "")).join("")}${h.notes ? `<p class="muted small">${escapeHtml(h.notes)}</p>` : ""}</div>`;
+    return `<div class="hi"><div class="row"><div><b>${escapeHtml(h.date)}</b> <span class="pill">Workout ${escapeHtml(h.type)}</span>${vol ? ` <span class="small muted">${Math.round(vol)} ${S.unit} volume</span>` : ""}</div><span>${editableWorkout(h) ? `<button class="secondary sm" data-edit="${h.id}">Edit</button>` : '<span class="small muted">View only · older workout format</span>'} <button class="danger sm" data-del="${h.id}">Delete</button></span></div>${h.exercises.map((e) => `<div class="small" data-s="u5"><b>${escapeHtml(e.name)}:</b> ${e.sets.length ? cvs(h, e).map((s) => fmt(s, e.name)).join(" · ") : '<span class="muted">No sets recorded</span>'}</div>`).join("")}${h.notes ? `<p class="muted small">${escapeHtml(h.notes)}</p>` : ""}</div>`;
   }).join("");
 }
 function editEntry(id) {
   const h = H.find((x) => x.id == id);
-  if (!h) return;
+  if (!h || !editableWorkout(h)) return;
   const inf = sessInfo(h.date);
   cur = {
     type: h.type,
