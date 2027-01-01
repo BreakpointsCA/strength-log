@@ -64,6 +64,25 @@ const PH = {
     "img/overhead-dumbbell-triceps-extension-1.jpg",
   ],
 };
+const STANDARD_LINKS = {
+  "Dumbbell bench press": ["dumbbell-bench-press", "Exact movement"],
+  "Goblet squat": ["goblet-squat", "Exact movement"],
+  "One-arm dumbbell row": ["dumbbell-row", "Dumbbell row reference"],
+  "Dumbbell Romanian deadlift": ["dumbbell-romanian-deadlift", "Exact movement"],
+  "Seated dumbbell shoulder press": ["seated-dumbbell-shoulder-press", "Exact movement"],
+  Plank: ["plank", "Time standard"],
+  "Pallof press": ["", "No direct standard"],
+  "Incline dumbbell bench press": ["incline-dumbbell-bench-press", "Exact movement"],
+  "Bulgarian split squat": ["dumbbell-bulgarian-split-squat", "Dumbbell variation"],
+  "Band lat pulldown": ["lat-pulldown", "Cable reference; band resistance differs"],
+  "Dumbbell reverse fly": ["dumbbell-reverse-fly", "Exact movement"],
+  "Kettlebell swing": ["", "No direct standard"],
+  "Dumbbell biceps curl": ["dumbbell-curl", "Exact movement"],
+  "Overhead dumbbell triceps extension": ["dumbbell-tricep-extension", "Dumbbell triceps extension reference"],
+};
+const standardUrl = (name) => STANDARD_LINKS[name] && STANDARD_LINKS[name][0]
+  ? `https://strengthlevel.com/strength-standards/${STANDARD_LINKS[name][0]}`
+  : "https://strengthlevel.com/strength-standards";
 const fig = (k) =>
   `<div class="figs">${[0, 1].map((n) => `<img data-k="${k}" data-n="${n}" src="${PH[k][n]}" alt="${k}: ${n ? "end" : "start"} position (tap to zoom)">`).join("")}</div>`;
 const tg = (p) =>
@@ -129,6 +148,56 @@ function validSettings(s) {
 }
 let S = ld("sl2_set", { unit: "kg", start: TODAY, days: [1, 3, 5] });
 if (!validSettings(S)) S = { unit: "kg", start: TODAY, days: [1, 3, 5] };
+const validReferenceProfile = (r) => !!r &&
+  ["male", "female"].includes(r.sex) &&
+  (r.age === "" || (Number.isInteger(+r.age) && +r.age >= 13 && +r.age <= 100)) &&
+  (r.bodyWeight === "" || (Number.isFinite(+r.bodyWeight) && +r.bodyWeight > 0)) &&
+  (r.level == null || (Number.isInteger(+r.level) && +r.level >= 0 && +r.level <= 4)) &&
+  ["kg", "lb"].includes(r.unit) && !!r.targets && typeof r.targets == "object" &&
+  Object.values(r.targets).every((t) => t && Number.isFinite(+t.value) && +t.value > 0 && ["kg", "lb", "sec", "reps"].includes(t.unit));
+let R = ld("sl2_ref", { sex: "female", age: "", bodyWeight: "", unit: S.unit, level: 2, targets: {} });
+if (!validReferenceProfile(R)) R = { sex: "female", age: "", bodyWeight: "", unit: S.unit, level: 2, targets: {} };
+if (R.level == null) R.level = 2;
+let SL = null, SLLoaded = false;
+const LEVELS = ["Beginner", "Novice", "Intermediate", "Advanced", "Elite"];
+function interpolateStandards(rows, start, step, value, level) {
+  if (!Array.isArray(rows) || !rows.length || !Number.isFinite(value)) return null;
+  const pos = (value - start) / step;
+  if (pos < 0 || pos > rows.length - 1) return null;
+  const lo = Math.floor(pos), hi = Math.ceil(pos), frac = pos - lo;
+  return rows[lo][level] * (1 - frac) + rows[hi][level] * frac;
+}
+function standardAt(name, axis) {
+  const data = SL && SL.exercises && SL.exercises[name], profile = R;
+  if (!data || !data[profile.sex] || (name == "Band lat pulldown")) return null;
+  const sexData = data[profile.sex], level = +profile.level;
+  if (axis == "age") return profile.age === "" ? null : interpolateStandards(sexData.age, 15, 5, +profile.age, level);
+  if (axis == "bodyweight") {
+    if (profile.bodyWeight === "") return null;
+    const lb = +profile.bodyWeight * (profile.unit == "kg" ? 2.20462 : 1),
+      start = profile.sex == "male" ? 110 : 90;
+    return interpolateStandards(sexData.bodyweight, start, 10, lb, level);
+  }
+  return null;
+}
+function standardDisplay(name, axis) {
+  const data = SL && SL.exercises && SL.exercises[name], value = standardAt(name, axis);
+  if (!data || value == null) return null;
+  const factor = data.metric == "weight" && (data.unit || SL.unit) == "lb" && S.unit == "kg"
+      ? 1 / 2.20462
+      : data.metric == "weight" && (data.unit || SL.unit) == "kg" && S.unit == "lb"
+        ? 2.20462
+        : 1,
+    unit = data.metric == "weight" ? S.unit : data.metric;
+  return `${Math.round(value * factor * 10) / 10} ${unit}`;
+}
+function standardSummary(name) {
+  if (!SL) return SLLoaded ? "Local StrengthLevel chart data unavailable." : "Loading local StrengthLevel chart data…";
+  if (!SL.exercises || !SL.exercises[name]) return "No direct StrengthLevel chart for this variation.";
+  const age = R.age === "" ? "enter age" : standardDisplay(name, "age") || "age outside chart range",
+    body = R.bodyWeight === "" ? "enter body weight" : standardDisplay(name, "bodyweight") || "body weight outside chart range";
+  return `Age <b>${age}</b><br>Bodyweight <b>${body}</b>`;
+}
 let H = (Array.isArray(ld("sl2_hist", [])) ? ld("sl2_hist", []) : []).filter(validWorkout),
   cur,
   calM = new Date();
@@ -475,6 +544,7 @@ $("unit").onchange = (e) => {
   S.unit = e.target.value;
   sv("sl2_set", S);
   renderEx();
+  renderProgress();
 };
 
 function renderCal() {
@@ -699,8 +769,9 @@ function renderProgress() {
   $("stats").innerHTML =
     `<div class="statgrid"><div class="stat"><div class="muted small">Sessions logged</div><div class="metric">${H.length}</div></div><div class="stat"><div class="muted small">Training days</div><div class="metric">${dates.length}</div></div><div class="stat"><div class="muted small">Last session</div><div class="metric" data-s="u19">${dates.length ? dates[dates.length - 1] : "—"}</div></div></div><h3 data-s="u20">Sessions per week</h3><div class="small muted" data-s="u21">Last 12 weeks · dashed line = your ${S.days.length} planned days (green bar = goal met)</div>${weekly()}`;
   const names = [
-    ...new Set(H.flatMap((h) => h.exercises.filter((e) => e.sets.length).map((e) => e.name))),
+    ...new Set([...P.A, ...P.B].map((p) => p[0]).concat(H.flatMap((h) => h.exercises.filter((e) => e.sets.length).map((e) => e.name)))),
   ];
+  const benchmarkByExercise = renderBenchmarks();
   $("exerciseProgress").innerHTML =
     (names.length
       ? `<div class="chips">${[
@@ -724,7 +795,7 @@ function renderProgress() {
               })(),
             })).filter((r) => r.sets.length),
             best = Math.max(0, ...rows.flatMap((r) => r.sets.map((s) => +s.w || 0))),
-            u = rows[0].u,
+            u = rows[0] ? rows[0].u : S.unit,
             band = BN.has(n),
             sec = n == "Plank",
             cap =
@@ -739,7 +810,7 @@ function renderProgress() {
                     ? "Total seconds"
                     : "Total reps"
                   : `Volume (${u})`;
-          return `<h3 data-s="u22">${n}</h3>${best ? `<div class="small muted">${band ? `${LADN[n] === KBL ? "Heaviest kettlebell" : "Strongest band"}: ${LADN[n][best - 1] || ""}` : `Best weight: ${best} ${u}`}</div>` : ""}<div class="small muted" data-s="u23">${cap} per session</div>${chart(rows, n)}<table class="table"><thead><tr><th>Date</th><th>Sets (weight × reps)</th></tr></thead><tbody>${rows
+          return `<h3 data-s="u22">${n}</h3>${best ? `<div class="small muted">${band ? `${LADN[n] === KBL ? "Heaviest kettlebell" : "Strongest band"}: ${LADN[n][best - 1] || ""}` : `Best weight: ${best} ${u}`}</div>` : ""}${benchmarkByExercise[n] || ""}<div class="small muted" data-s="u23">${cap} per session</div>${chart(rows, n)}<table class="table"><thead><tr><th>Date</th><th>Sets (weight × reps)</th></tr></thead><tbody>${rows
             .slice(0, 8)
             .map(
               (r) =>
@@ -750,6 +821,41 @@ function renderProgress() {
         .join("") ||
     '<div class="empty">Log a few sessions to see your exercise history here.</div>';
 }
+function renderBenchmarks() {
+  const names = [...new Set([...P.A, ...P.B].map((p) => p[0]).concat(H.flatMap((h) => h.exercises.map((e) => e.name))))];
+  const html = names.map((name) => {
+    const entry = [...H].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).find((h) => { const e = h.exercises.find((x) => x.name == name); return e && e.sets.length; }),
+      ex = entry && entry.exercises.find((x) => x.name == name),
+      sets = entry && cvs(entry, ex),
+      validSets = sets && sets.filter((s) => +s.r > 0),
+      isPlank = name == "Plank",
+      isLadder = BN.has(name),
+      metric = isPlank ? "sec" : isLadder ? "reps" : "weight",
+      label = metric == "weight" ? `1RM (${S.unit})` : metric,
+      current = validSets && validSets.length ? metric == "weight" ? Math.max(0, ...validSets.map((s) => (+s.w || 0) * (1 + (+s.r || 0) / 30))) : Math.max(0, ...validSets.map((s) => +s.r || 0)) : null,
+      data = SL && SL.exercises && SL.exercises[name],
+      sourceUnit = data && (data.unit || SL.unit),
+      factor = data && data.metric == "weight" && sourceUnit == "lb" && S.unit == "kg" ? 1 / 2.20462 : data && data.metric == "weight" && sourceUnit == "kg" && S.unit == "lb" ? 2.20462 : 1,
+      ageTarget = data && data.metric == metric ? standardAt(name, "age") : null,
+      bodyTarget = data && data.metric == metric ? standardAt(name, "bodyweight") : null,
+      standardLabel = LEVELS[+R.level],
+      scaleMax = Math.max(1, current || 0, ageTarget == null ? 0 : ageTarget * factor, bodyTarget == null ? 0 : bodyTarget * factor) * 1.1,
+      scalePos = (value) => `${Math.max(0, Math.min(100, value / scaleMax * 100))}%`,
+      graph = data && data.metric == metric && current != null && (ageTarget != null || bodyTarget != null)
+        ? `<div class="benchmark-graph" role="img" aria-label="Current ${Math.round(current * 10) / 10} ${label}; age standard ${ageTarget == null ? "unavailable" : `${Math.round(ageTarget * factor * 10) / 10} ${label}`}; bodyweight standard ${bodyTarget == null ? "unavailable" : `${Math.round(bodyTarget * factor * 10) / 10} ${label}`}" aria-hidden="false"><div class="benchmark-track" aria-hidden="true"><div class="benchmark-fill" style="width:${scalePos(current)}"></div><span class="benchmark-current-marker" style="left:${scalePos(current)}"></span>${ageTarget == null ? "" : `<span class="benchmark-marker benchmark-age-marker" style="left:${scalePos(ageTarget * factor)}"></span>`}${bodyTarget == null ? "" : `<span class="benchmark-marker benchmark-body-marker" style="left:${scalePos(bodyTarget * factor)}"></span>`}</div><div class="benchmark-legend"><span><i class="legend-current"></i>Current ${Math.round(current * 10) / 10} ${label}</span>${ageTarget == null ? "" : `<span><i class="legend-age"></i>Age ${Math.round(ageTarget * factor * 10) / 10} ${label}</span>`}${bodyTarget == null ? "" : `<span><i class="legend-body"></i>Bodyweight ${Math.round(bodyTarget * factor * 10) / 10} ${label}</span>`}</div></div>`
+        : "",
+      standardText = data && data.metric == metric
+        ? `<div class="small benchmark-standards">${standardLabel}<br>${ageTarget == null ? "Set age" : `Age ${R.age}: <b>${Math.round(ageTarget * factor * 10) / 10} ${label}</b> · ${current == null ? "log a set" : `<b>${Math.round((current - ageTarget * factor) * 10) / 10} ${label}</b> ${current >= ageTarget * factor ? "above" : "below"}`}`}<br>${bodyTarget == null ? "Set body weight within the chart range" : `Body weight ${R.bodyWeight} ${R.unit}: <b>${Math.round(bodyTarget * factor * 10) / 10} ${label}</b> · ${current == null ? "log a set" : `<b>${Math.round((current - bodyTarget * factor) * 10) / 10} ${label}</b> ${current >= bodyTarget * factor ? "above" : "below"}`}`}${graph}</div>`
+        : "",
+      target = R.targets[name],
+      targetValue = target ? +target.value * (metric == "weight" && target.unit != S.unit ? target.unit == "kg" ? 2.20462 : 1 / 2.20462 : 1) : "",
+      difference = current != null && targetValue !== "" ? current - targetValue : null,
+      source = STANDARD_LINKS[name],
+      diffText = difference == null ? current == null ? "Log a set to compare." : "Add a reference value to compare." : `${Math.round(Math.abs(difference) * 10) / 10} ${label} ${difference >= 0 ? "above" : "below"} reference`;
+    return [name, `<div class="exercise-standard small muted">${standardText || `<div>${escapeHtml(diffText)}</div>`}${!data ? `<label class="benchmark-input">Personal benchmark (${label})<input type="number" min="0" step="0.1" data-reference="${escapeHtml(name)}" value="${target ? Math.round(targetValue * 10) / 10 : ""}" placeholder="Enter manually"></label>` : ""}</div>`];
+  });
+  return Object.fromEntries(html);
+}
 $("exerciseProgress").onclick = (e) => {
   const b = e.target.closest("[data-m]");
   if (b) {
@@ -757,7 +863,22 @@ $("exerciseProgress").onclick = (e) => {
     renderProgress();
   }
 };
+$("exerciseProgress").onchange = (e) => {
+  const input = e.target.closest("[data-reference]");
+  if (!input) return;
+  const name = input.dataset.reference,
+    metric = name == "Plank" ? "sec" : BN.has(name) ? "reps" : "weight";
+  if (input.value === "") delete R.targets[name];
+  else R.targets[name] = { value: +input.value, unit: metric == "weight" ? S.unit : metric };
+  sv("sl2_ref", R);
+  renderProgress();
+};
 function renderProgram() {
+  $("standardSex").value = R.sex;
+  $("standardAge").value = R.age;
+  $("standardWeight").value = R.bodyWeight;
+  $("standardUnit").value = R.unit;
+  $("standardLevel").value = String(R.level);
   for (const t of ["A", "B"])
     $("program" + t).innerHTML = P[t]
       .map(
@@ -765,7 +886,38 @@ function renderProgram() {
           `<div class="exercise"><div class="exhead">${fig(p[0])}<div><b>${p[0]}</b><div class="target">3 sets · ${tg(p)}</div><div class="target">Rest ${p[4] >= 150 ? "2–3 min" : "60–120 sec"}</div></div></div></div>`,
       )
       .join("");
+  for (const t of ["A", "B"]) {
+    const cards = $("program" + t).querySelectorAll(".exercise");
+    P[t].forEach((p, i) => {
+      const box = cards[i].querySelector(".exhead > div:not(.figs)"),
+        link = document.createElement("a"),
+        line = document.createElement("div");
+      link.href = standardUrl(p[0]);
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Open StrengthLevel reference ↗";
+      line.className = "target";
+      line.append(link, document.createTextNode(" · " + STANDARD_LINKS[p[0]][1]));
+      box.append(line);
+      const standard = document.createElement("div");
+      standard.className = "target standard-target";
+      standard.innerHTML = standardSummary(p[0]);
+      box.append(standard);
+    });
+  }
 }
+$("standardSex").onchange = (e) => { R.sex = e.target.value; sv("sl2_ref", R); renderProgress(); renderProgram(); };
+$("standardAge").onchange = (e) => { R.age = e.target.value; sv("sl2_ref", R); renderProgress(); renderProgram(); };
+$("standardWeight").onchange = (e) => { R.bodyWeight = e.target.value; sv("sl2_ref", R); renderProgress(); renderProgram(); };
+$("standardLevel").onchange = (e) => { R.level = +e.target.value; sv("sl2_ref", R); renderProgress(); renderProgram(); };
+$("standardUnit").onchange = (e) => {
+  const next = e.target.value;
+  if (R.bodyWeight !== "" && R.unit != next) R.bodyWeight = String(Math.round(+R.bodyWeight * (R.unit == "kg" ? 2.20462 : 1 / 2.20462) * 10) / 10);
+  R.unit = next;
+  sv("sl2_ref", R);
+  renderProgress();
+  renderProgram();
+};
 
 const dmsg = (t) => {
   $("dataMsg").textContent = t;
@@ -778,6 +930,7 @@ async function exportData() {
         version: 2,
         exported: new Date().toISOString(),
         settings: S,
+        referenceProfile: R,
         history: H,
       },
       null,
@@ -823,7 +976,8 @@ $("importFile").onchange = async (e) => {
       !j ||
       !Array.isArray(j.history) ||
       !j.history.every(validWorkout) ||
-      (j.settings != null && !validSettings(j.settings))
+      (j.settings != null && !validSettings(j.settings)) ||
+      (j.referenceProfile != null && !validReferenceProfile(j.referenceProfile))
     ) throw 0;
     const ids = new Set(H.map((h) => h.id)),
       add = j.history.filter((h) => {
@@ -838,6 +992,10 @@ $("importFile").onchange = async (e) => {
     if (j.settings && H.length == add.length) {
       S = { ...S, ...j.settings };
       sv("sl2_set", S);
+    }
+    if (j.referenceProfile) {
+      R = j.referenceProfile;
+      sv("sl2_ref", R);
     }
     renderAll();
     dmsg(`Imported ${add.length} workout(s) ✓`);
@@ -887,6 +1045,34 @@ function renderAll() {
 }
 newForm(nextType(), TODAY);
 renderAll();
+fetch("./strengthlevel.local.json", { cache: "no-store" })
+  .then((response) => response.ok ? response.json() : Promise.reject())
+  .then((data) => {
+    if (!data || !data.exercises || !data.levels) {
+      SLLoaded = true;
+      renderProgress();
+      renderProgram();
+      return;
+    }
+    Object.values(data.exercises).forEach((exercise) => {
+      ["male", "female"].forEach((sex) => {
+        if (!exercise[sex]) return;
+        ["age", "bodyweight"].forEach((axis) => {
+          if (typeof exercise[sex][axis] == "string")
+            exercise[sex][axis] = exercise[sex][axis].split(";").map((row) => row.split(",").map(Number));
+        });
+      });
+    });
+    SL = data;
+    SLLoaded = true;
+    renderProgress();
+    renderProgram();
+  })
+  .catch(() => {
+    SLLoaded = true;
+    renderProgress();
+    renderProgram();
+  });
 
 if ("serviceWorker" in navigator && location.protocol.indexOf("http") == 0)
   addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

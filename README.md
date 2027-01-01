@@ -18,3 +18,4 @@ Upload the *contents* of this folder to the repository (including the `icons` an
 ## Notes
 - Use **Program > Backup & data > Export JSON** regularly. Clearing the browser's website data deletes your logs.
 - When updating over GitHub or https, change the version number in `sw.js` (for example `v12` to `v13`) so devices refresh their saved copy.
+- StrengthLevel standards are loaded from the optional local-only `strengthlevel.local.json` file beside `app.js`. Git ignores this file. Keep it on your own machine or private network; it is not included in repository exports or public hosting.
